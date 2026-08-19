@@ -1,90 +1,54 @@
-# Exemplar-Based Segmentation Experiments — PerSAM & Open-Vocabulary Detection
+# Exemplar-Based Segmentation Experiments
 
-An independent exploration of exemplar-based (one-shot) segmentation and
-open-vocabulary detection methods, using publicly available images and video.
+Playing around with one-shot / exemplar-based segmentation (PerSAM-style)
+and open-vocabulary detection, on public images.
 
-> **Note:** This repo explores the general techniques (PerSAM-style exemplar
-> conditioning, open-vocabulary detection) on public data as a personal
-> learning project. It is **not** affiliated with, and does not contain any
-> data or results from, any ongoing academic or sponsored research project.
+Give it one example of an object in one image, and it segments the same
+object in new images — no retraining, no fine-tuning. Also comparing
+this against text-prompted detection (YOLO-World / NanoOWL style —
+"find: red backpack") to see where each approach breaks down.
 
-## What's here
-
-- A minimal PerSAM-style pipeline: give it one example ("exemplar") of an
-  object in one image, and it segments the same object in new images —
-  without retraining.
-- A small comparison of open-vocabulary detectors (e.g. YOLO-World /
-  NanoOWL–style text-prompted detection: "find: red backpack") on public
-  sample images.
-- Notes on what worked, what didn't, and why — this is a learning log as
-  much as a codebase.
+> Uses public data only. Not connected to any sponsored or academic
+> project — just me testing the underlying methods on my own.
 
 ## Why
 
-Computer vision / perception is my main technical focus (UAV vision
-pipelines, embedded deployment). This repo is where I test out
-segmentation/detection techniques in isolation, on general-purpose data,
-before deciding how (or whether) to use them in bigger projects.
+Computer vision is my main focus (UAV perception pipelines, embedded
+deployment). This is where I test segmentation/detection ideas in
+isolation before deciding whether they're worth pulling into something
+bigger — and honestly also just because I wanted to actually understand
+how PerSAM's exemplar conditioning works instead of taking the paper's
+word for it.
 
-It's also one half of a paired experiment — alongside a RAG/LLM-orchestration
-project — to compare what "core ML / applied research" work feels like day
-to day versus "AI engineering" work.
+## Method, roughly
 
-## Method overview
-
-**Exemplar-based segmentation (PerSAM-style):**
-1. Provide one reference image + a point/box marking the object of interest.
-2. Extract a feature embedding for that object ("personalization").
-3. Use the embedding to guide the segmentation model (SAM) on new,
-   unseen images containing the same object class/instance.
-4. Optionally refine the mask with a cascaded/iterative pass.
+**Exemplar segmentation:**
+1. One reference image, one point/box marking the object
+2. Pull a feature embedding for that object from SAM's encoder
+3. Use it to guide segmentation on new images with the same object
+4. Optional refinement pass to clean up the mask
 
 **Open-vocabulary detection:**
-1. Give a text prompt describing the object ("a red backpack").
-2. The model localizes matching regions without being trained on that
-   specific class.
+Text prompt in, bounding boxes out — no training on that specific class.
 
 ## Stack
 
-- **SAM / MobileSAM** — base segmentation model
-- **PerSAM**-style exemplar conditioning (attention-guided, from the
-  original paper's approach)
-- **YOLO-World** or **NanoOWL** — open-vocabulary detection comparison
-- Python 3.10, PyTorch
+SAM / MobileSAM, PyTorch, YOLO-World or NanoOWL for the detection side.
 
-## Project layout
+## Layout
 
 ```
-persam-exemplar-segmentation/
-├── src/
-│   ├── exemplar_match.py     # exemplar embedding extraction + matching
-│   ├── segment.py             # SAM/MobileSAM segmentation wrapper
-│   └── ov_detect.py           # open-vocabulary detection wrapper
-├── examples/
-│   ├── images/                 # public sample images (COCO subset, etc.)
-│   └── results/                 # output masks / annotated images
-├── notebooks/
-│   └── 01_persam_walkthrough.ipynb
-├── requirements.txt
-└── README.md
+src/
+  exemplar_match.py   # exemplar embedding + matching
+  segment.py           # SAM/MobileSAM wrapper
+  ov_detect.py          # open-vocab detection wrapper
+examples/              # sample images + outputs
+notebooks/              # walkthrough / experiments
 ```
 
-## Status
+## Where this is at
 
-🚧 Skeleton stage — structure and method notes in place, implementation
-in progress.
-
-## Roadmap
-
-- [ ] Get a minimal exemplar → segmentation pipeline running on 3-5 public
-      sample images
-- [ ] Add a small ablation: segmentation quality vs. number of exemplars
-- [ ] Compare 1-2 open-vocabulary detectors on the same sample images
-- [ ] Write up findings in the notebook (qualitative examples + notes on
-      failure cases)
-
-## Sample data
-
-All images used in this repo are from public datasets (e.g. COCO) or
-self-captured, non-sensitive photos — see `examples/images/README.md`
-for sourcing details.
+Structure's up, working through the actual matching logic now. Goal for
+v1 is just getting a clean exemplar → mask result on a handful of COCO
+images, then I'll look at how mask quality changes with more exemplars
+and where the open-vocab detector fails compared to it.
