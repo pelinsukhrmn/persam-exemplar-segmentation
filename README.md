@@ -1,54 +1,81 @@
-# Exemplar-Based Segmentation Experiments
+# Exemplar-Based Segmentation
 
-Playing around with one-shot / exemplar-based segmentation (PerSAM-style)
-and open-vocabulary detection, on public images.
+Show the program one object in one photo, and it finds and segments the same object in other
+photos. No training. It follows the idea of
+[PerSAM](https://arxiv.org/abs/2305.03048), but uses the much smaller MobileSAM, and compares this
+with simply describing the object in words.
 
-Give it one example of an object in one image, and it segments the same
-object in new images — no retraining, no fine-tuning. Also comparing
-this against text-prompted detection (YOLO-World / NanoOWL style —
-"find: red backpack") to see where each approach breaks down.
+## Results
 
-> Uses public data only. Not connected to any sponsored or academic
-> project — just me testing the underlying methods on my own.
+[PerSeg](https://github.com/ZrrSkywalker/Personalize-SAM) dataset: 40 objects, 176 test images. The
+first image of each object is the example.
 
-## Why
+| Method | mIoU | Images with IoU > 0.5 |
+|---|---|---|
+| Example, SAM features | 78.5 | 82% |
+| Example, SAM features + refinement | 79.9 | 83% |
+| Example, SAM features + scale weights + refinement | 85.6 | 89% |
+| Example, DINOv2 features | 78.7 | 80% |
+| **Example, DINOv2 features + scale weights** | **86.8** | **93%** |
+| Example, DINOv2 features + scale weights + refinement | 85.9 | 89% |
+| Text prompt, YOLO-World box | 87.3 | 93% |
+| Upper bound: the true box given to MobileSAM | 94.1 | 100% |
 
-Computer vision is my main focus (UAV perception pipelines, embedded
-deployment). This is where I test segmentation/detection ideas in
-isolation before deciding whether they're worth pulling into something
-bigger — and honestly also just because I wanted to actually understand
-how PerSAM's exemplar conditioning works instead of taking the paper's
-word for it.
+For reference, the PerSAM paper reports 89.3 (PerSAM) and 95.3 (PerSAM-F) with the far larger
+SAM ViT-H.
 
-## Method, roughly
+## What I learned
 
-**Exemplar segmentation:**
-1. One reference image, one point/box marking the object
-2. Pull a feature embedding for that object from SAM's encoder
-3. Use it to guide segmentation on new images with the same object
-4. Optional refinement pass to clean up the mask
+- **Finding the object is not the hard part.** The best-matching point lands on the object in 99 to
+  100% of the images. The errors come from SAM choosing the wrong size: a part of the object, or
+  the object plus its surroundings.
+- **Two learned numbers fix much of that.** Learning how to mix SAM's three mask sizes on the
+  example image adds about 6 to 8 points.
+- **Text and example fail on different objects.** Without scale weights, text wins clearly on the
+  teddy bear (88 against 30 with SAM features) and loses on the barn (16 against 96) and the
+  candle (24 against 84).
 
-**Open-vocabulary detection:**
-Text prompt in, bounding boxes out — no training on that specific class.
+## How it works
 
-## Stack
+1. Encode the example image and average the features under the object into one vector.
+2. Compare that vector with every location of a new image. The most similar point becomes a
+   positive prompt, the least similar one a negative prompt.
+3. MobileSAM turns the points into three masks of different size.
+4. Mix the three masks with weights learned on the example (the PerSAM-F idea).
 
-SAM / MobileSAM, PyTorch, YOLO-World or NanoOWL for the detection side.
-
-## Layout
+If you give a point or a box instead of a mask, MobileSAM first makes the example mask from it.
 
 ```
-src/
-  exemplar_match.py   # exemplar embedding + matching
-  segment.py           # SAM/MobileSAM wrapper
-  ov_detect.py          # open-vocab detection wrapper
-examples/              # sample images + outputs
-notebooks/              # walkthrough / experiments
+src/features.py         SAM and DINOv2 feature encoders
+src/exemplar_match.py   object vector and matching
+src/segment.py          MobileSAM wrapper, refinement, scale weights
+src/ov_detect.py        YOLO-World text detection
+src/pipeline.py         everything together
+src/evaluate.py         the table above
+demo.py                 try it on your own photos
 ```
 
-## Where this is at
+## Run
 
-Structure's up, working through the actual matching logic now. Goal for
-v1 is just getting a clean exemplar → mask result on a handful of COCO
-images, then I'll look at how mask quality changes with more exemplars
-and where the open-vocab detector fails compared to it.
+```bash
+pip install -r requirements.txt
+python demo.py mug_1.jpg mug_2.jpg mug_3.jpg --box 400,300,900,850
+```
+
+This writes `result.png`. The first panel shows what was learned from the example. If that is not
+your object, change the box.
+
+To reproduce the table, download PerSeg from the link above, unzip it, and run:
+
+```bash
+python src/evaluate.py "path/to/data 3" --per-object    # add --limit 2 for a quick check
+python -m pytest
+```
+
+## Limitations
+
+- PerSAM's target-guided attention and target-semantic prompting are **not** implemented, because
+  they need changes inside SAM's decoder.
+- The program always returns a mask, even when the object is not in the photo.
+- PerSeg photos show one large, clear object. Crowded scenes will be harder.
+- The best row was picked on the same images it is reported on.
