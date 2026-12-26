@@ -1,40 +1,47 @@
-"""
-Exemplar-based matching: given one reference image + a point/box marking an
-object, extract a feature embedding and use it to locate the same object
-(or object class) in new images.
-
-This is a from-scratch, general-purpose re-implementation of the PerSAM
-exemplar-conditioning idea for learning purposes — not tied to any specific
-project's data or pipeline.
-"""
+"""Exemplar matching: one object in one image -> its location in another image."""
 
 from dataclasses import dataclass
 
+import cv2
+import numpy as np
+import torch
+import torch.nn.functional as F
+
 
 @dataclass
-class Exemplar:
-    image_path: str
-    point: tuple[int, int] | None = None   # (x, y) click point on the object
-    box: tuple[int, int, int, int] | None = None  # (x0, y0, x1, y1)
+class Match:
+    similarity: np.ndarray  # (H, W) cosine similarity at image resolution
+    positive: tuple[int, int]  # (x, y) most similar pixel
+    negative: tuple[int, int]  # (x, y) least similar pixel
 
 
-def extract_exemplar_embedding(exemplar: Exemplar, encoder) -> "torch.Tensor":
-    """
-    Run the image encoder (e.g. SAM's image encoder) on the exemplar image,
-    then pool the features at the given point/box to get a single embedding
-    representing the target object.
-
-    TODO: implement feature pooling (attention-guided pooling, as in PerSAM,
-    or simple masked average pooling as a first pass).
-    """
-    raise NotImplementedError
+def mask_to_grid(mask: np.ndarray, grid: tuple[int, int]) -> np.ndarray:
+    """Share of each feature cell covered by the mask."""
+    return cv2.resize(mask.astype(np.float32), grid[::-1], interpolation=cv2.INTER_AREA)
 
 
-def match_in_target(target_image_path: str, exemplar_embedding, encoder) -> dict:
-    """
-    Run the image encoder on a new (target) image, compute similarity between
-    the exemplar embedding and target feature map, and return a coarse
-    localization (e.g. a similarity heatmap or a candidate point/box) that
-    can be fed into SAM as a prompt.
-    """
-    raise NotImplementedError
+def extract_embedding(features: torch.Tensor, mask: np.ndarray) -> torch.Tensor:
+    """Average the (C, H, W) features under the object mask into one unit vector."""
+    weights = torch.from_numpy(mask_to_grid(mask, features.shape[1:])).to(features)
+    if weights.sum() == 0:
+        raise ValueError("The exemplar mask is empty")
+    # Border cells mix object and background. Skip them unless the object is tiny.
+    inside = (weights > 0.5).to(features)
+    weights = inside if inside.sum() > 0 else weights
+    embedding = (features * weights).sum(dim=(1, 2)) / weights.sum()
+    return F.normalize(embedding, dim=0)
+
+
+def match(features: torch.Tensor, embedding: torch.Tensor, image_size: tuple[int, int]) -> Match:
+    """Compare every location of a target image with the exemplar embedding."""
+    similarity = torch.einsum("chw,c->hw", F.normalize(features, dim=0), embedding)
+    full = (
+        F.interpolate(
+            similarity[None, None].float(), size=image_size, mode="bilinear", align_corners=False
+        )[0, 0]
+        .cpu()
+        .numpy()
+    )
+    y, x = np.unravel_index(full.argmax(), full.shape)
+    y0, x0 = np.unravel_index(full.argmin(), full.shape)
+    return Match(full, (int(x), int(y)), (int(x0), int(y0)))

@@ -1,8 +1,12 @@
-torch>=2.1.0
-torchvision>=0.16.0
-segment-anything>=1.0
-opencv-python>=4.9.0
-numpy>=1.26.0
-matplotlib>=3.8.0
-jupyter>=1.0.0
-Pillow>=10.0.0
+torch>=2.1
+torchvision>=0.16
+transformers>=4.45
+opencv-python-headless>=4.9
+numpy>=1.26
+matplotlib>=3.8
+timm
+ultralytics>=8.2
+gdown
+pytest
+mobile-sam @ git+https://github.com/ChaoningZhang/MobileSAM.git
+clip @ git+https://github.com/ultralytics/CLIP.git
